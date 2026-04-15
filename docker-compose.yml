@@ -1,0 +1,119 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: energybrain_postgres
+    environment:
+      POSTGRES_USER: energybrain
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: energybrain
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U energybrain"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache (auth, sessions)
+  redis:
+    image: redis:7-alpine
+    container_name: energybrain_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend
+  backend:
+    build: ./backend
+    container_name: energybrain_backend
+    environment:
+      DATABASE_URL: postgresql://energybrain:password123@postgres:5432/energybrain
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: your-super-secret-key-min-32-characters-required-for-jwt
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      LOGIN_MAX_ATTEMPTS: 5
+      LOGIN_LOCKOUT_MINUTES: 15
+      SHELLY_TIMEOUT_SECONDS: 5
+      SHELLY_RETRY_ATTEMPTS: 2
+      SHELLY_CIRCUIT_FAILURE_THRESHOLD: 5
+      SHELLY_CIRCUIT_RECOVERY_SECONDS: 60
+      APP_NAME: Energy Brain API
+      DEBUG: 'True'
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "
+        alembic upgrade head &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      "
+    restart: unless-stopped
+
+  # Local agent runtime (optional)
+  agent:
+    build: ./agent
+    container_name: energybrain_agent
+    profiles: ["agent", "full"]
+    env_file:
+      - ./agent/.env
+    environment:
+      BACKEND_WS_URL: ws://backend:8000/ws/agent
+      BACKEND_HTTP_URL: http://backend:8000
+    volumes:
+      - ./agent:/app
+    depends_on:
+      backend:
+        condition: service_started
+    command: >
+      sh -c "python main.py"
+    restart: unless-stopped
+
+  # Expo mobile app in web mode (optional)
+  mobile-web:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile.web
+    container_name: energybrain_mobile_web
+    profiles: ["mobile", "full"]
+    environment:
+      EXPO_PUBLIC_API_URL: http://localhost:8000
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./mobile:/app
+      - mobile_node_modules:/app/node_modules
+    ports:
+      - "8082:8081"
+    depends_on:
+      backend:
+        condition: service_started
+    command: >
+      sh -c "npm install && CI=1 npx expo start --web --host lan --port 8081"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  mobile_node_modules:
+
+# Network
+networks:
+  default:
+    name: energybrain_network
