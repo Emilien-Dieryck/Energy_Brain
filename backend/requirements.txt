@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+sqlalchemy>=2.0.41
+psycopg2-binary
+pydantic
+pydantic-settings
+email-validator
+python-jose
+passlib[bcrypt]
+requests
+redis
+alembic
+websockets==12.0
+python-json-logger==2.0.7
+httpx
