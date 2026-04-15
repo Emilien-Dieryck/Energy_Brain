@@ -1,0 +1,23 @@
+# Security
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Node / React Native / Expo
+node_modules/
+.expo/
+.expo-shared/
+.metro-cache/
+
+# Build / cache
+dist/
+build/
+*.tsbuildinfo
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
